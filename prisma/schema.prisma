@@ -1,0 +1,232 @@
+// ===========================================
+// Corporate Analyzer - Prisma Schema
+// Database: PostgreSQL (Supabase)
+// ===========================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===========================================
+// Authentication (NextAuth.js)
+// ===========================================
+
+model User {
+  id              String         @id @default(cuid())
+  email           String         @unique
+  name            String?
+  image           String?
+  emailVerified   DateTime?
+  hashedPassword  String?
+  plan            Plan           @default(FREE)
+  stripeCustomerId String?       @unique
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  accounts     Account[]
+  sessions     Session[]
+  analyses     Analysis[]
+  reports      Report[]
+  subscription Subscription?
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ===========================================
+// Business Domain
+// ===========================================
+
+enum Plan {
+  FREE
+  BASIC
+  PRO
+}
+
+enum AnalysisType {
+  FINANCIAL
+  COMPETITIVE
+  AI_REPORT
+}
+
+enum ReportStatus {
+  GENERATING
+  COMPLETED
+  FAILED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  UNPAID
+  TRIALING
+}
+
+model Company {
+  id            String   @id @default(cuid())
+  edinetCode    String?  @unique
+  ticker        String?  @unique
+  name          String
+  nameEn        String?
+  sector        String?
+  industry      String?
+  description   String?  @db.Text
+  marketCap     BigInt?
+  employeeCount Int?
+  foundedYear   Int?
+  website       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  financials Financial[]
+  analyses   Analysis[]
+  reports    Report[]
+
+  @@index([sector])
+  @@index([industry])
+  @@index([name])
+  @@map("companies")
+}
+
+model Financial {
+  id              String   @id @default(cuid())
+  companyId       String
+  fiscalYear      Int
+  quarter         Int?
+
+  // 損益計算書
+  revenue         BigInt?
+  operatingIncome BigInt?
+  netIncome       BigInt?
+
+  // 貸借対照表
+  totalAssets     BigInt?
+  totalEquity     BigInt?
+
+  // 1株あたり指標
+  eps             Float?
+  bps             Float?
+
+  // 収益性指標
+  roe             Float?
+  roa             Float?
+
+  // バリュエーション指標
+  per             Float?
+  pbr             Float?
+  dividendYield   Float?
+
+  // マージン
+  operatingMargin Float?
+  netMargin       Float?
+
+  // レバレッジ
+  debtToEquity    Float?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, fiscalYear, quarter])
+  @@index([fiscalYear])
+  @@map("financials")
+}
+
+model Analysis {
+  id        String       @id @default(cuid())
+  userId    String
+  companyId String
+  type      AnalysisType
+  content   Json
+  createdAt DateTime     @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([type])
+  @@map("analyses")
+}
+
+model Report {
+  id        String       @id @default(cuid())
+  userId    String
+  companyId String
+  title     String
+  content   String       @db.Text
+  status    ReportStatus @default(GENERATING)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([companyId])
+  @@index([status])
+  @@map("reports")
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  stripeSubscriptionId String             @unique
+  plan                 Plan
+  status               SubscriptionStatus
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean            @default(false)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
